@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bot Post Creator
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.5
 // @description  Adds a floating button to create posts with a bot
 // @author       Dmitry ( Дым )
 // @match        https://*.xn--d1ah4a.com/*
@@ -12,10 +12,12 @@
 (function() {
     'use strict';
 
-    let isBotRunning = false;
+    let isBotRunning = localStorage.getItem('botRunning') === 'true';
     let botInterval;
     let timerInterval;
     let lastPostTime = localStorage.getItem('botLastPostTime') ? parseInt(localStorage.getItem('botLastPostTime')) : null;
+    let botText = localStorage.getItem('botText') || '';
+    let addRandomNumbers = localStorage.getItem('addRandomNumbers') === 'true';
 
     // Function to show notification
     function showNotification(message, type = 'error') {
@@ -130,6 +132,9 @@
             <h2>Universal Bot Poster</h2>
             <p style="font-size: 14px; color: #6c757d; margin: -10px 0 20px 0;">by #КААЛИЦИЯ</p>
             <textarea id="post-text" placeholder="Enter your post text here..."></textarea>
+            <label style="display: block; margin: 10px 0; font-size: 14px;">
+                <input type="checkbox" id="add-random-numbers"> Add random numbers (1-100000) to each post
+            </label>
             <button id="start-bot">Start Bot</button>
             <div id="timer" style="display: none; margin-top: 15px; font-size: 16px; color: #28a745;">Next post in: <span id="time-left"></span></div>
             <div id="message" style="margin-top: 15px;"></div>
@@ -246,9 +251,46 @@
     `;
     document.head.appendChild(style);
 
+    // Restore state on page load
+    if (isBotRunning) {
+        document.getElementById('post-text').value = botText;
+        document.getElementById('add-random-numbers').checked = addRandomNumbers;
+        document.getElementById('start-bot').textContent = 'Stop Bot';
+        document.getElementById('start-bot').classList.add('running');
+        document.getElementById('timer').style.display = 'block';
+        updateTimer();
+        timerInterval = setInterval(updateTimer, 1000);
+
+        // Restart the bot
+        botInterval = setInterval(async () => {
+            try {
+                await create_post(botText, addRandomNumbers);
+                lastPostTime = Date.now();
+                localStorage.setItem('botLastPostTime', lastPostTime.toString());
+                showNotification('Post sent successfully!', 'success');
+                updateTimer();
+            } catch (error) {
+                console.error('Error in create_post:', error);
+                clearInterval(botInterval);
+                isBotRunning = false;
+                localStorage.setItem('botRunning', 'false');
+                document.getElementById('start-bot').textContent = 'Start Bot';
+                document.getElementById('start-bot').classList.remove('running');
+                document.getElementById('timer').style.display = 'none';
+                if (timerInterval) {
+                    clearInterval(timerInterval);
+                    timerInterval = null;
+                }
+                showNotification(error.message, 'error');
+            }
+        }, 21000);
+    }
+
     // Event listeners
     button.addEventListener('click', () => {
         modal.style.display = 'block';
+        document.getElementById('post-text').value = botText;
+        document.getElementById('add-random-numbers').checked = addRandomNumbers;
         if (isBotRunning) {
             document.getElementById('timer').style.display = 'block';
             updateTimer();
@@ -280,6 +322,7 @@
     startBotButton.addEventListener('click', () => {
         const text = document.getElementById('post-text').value.trim();
         const messageDiv = document.getElementById('message');
+        const checkbox = document.getElementById('add-random-numbers');
         if (!isBotRunning) {
             if (text === '') {
                 messageDiv.textContent = 'Please enter some text for the post.';
@@ -287,6 +330,11 @@
             }
             messageDiv.textContent = '';
             isBotRunning = true;
+            botText = text;
+            addRandomNumbers = checkbox.checked;
+            localStorage.setItem('botRunning', 'true');
+            localStorage.setItem('botText', botText);
+            localStorage.setItem('addRandomNumbers', addRandomNumbers.toString());
             startBotButton.textContent = 'Stop Bot';
             startBotButton.classList.add('running');
             document.getElementById('timer').style.display = 'block';
@@ -299,7 +347,7 @@
                 // Post immediately
                 (async () => {
                     try {
-                        await create_post(text);
+                        await create_post(botText, addRandomNumbers);
                         lastPostTime = now;
                         localStorage.setItem('botLastPostTime', lastPostTime.toString());
                         showNotification('Post sent successfully!', 'success');
@@ -308,6 +356,7 @@
                         console.error('Error in create_post:', error);
                         clearInterval(botInterval);
                         isBotRunning = false;
+                        localStorage.setItem('botRunning', 'false');
                         startBotButton.textContent = 'Start Bot';
                         startBotButton.classList.remove('running');
                         document.getElementById('timer').style.display = 'none';
@@ -325,7 +374,7 @@
                 setTimeout(async () => {
                     if (!isBotRunning) return; // In case stopped while waiting
                     try {
-                        await create_post(text);
+                        await create_post(botText, addRandomNumbers);
                         lastPostTime = Date.now();
                         localStorage.setItem('botLastPostTime', lastPostTime.toString());
                         showNotification('Post sent successfully!', 'success');
@@ -334,6 +383,7 @@
                         console.error('Error in create_post:', error);
                         clearInterval(botInterval);
                         isBotRunning = false;
+                        localStorage.setItem('botRunning', 'false');
                         startBotButton.textContent = 'Start Bot';
                         startBotButton.classList.remove('running');
                         document.getElementById('timer').style.display = 'none';
@@ -350,7 +400,7 @@
             // Start the interval (21 seconds)
             botInterval = setInterval(async () => {
                 try {
-                    await create_post(text);
+                    await create_post(botText, addRandomNumbers);
                     lastPostTime = Date.now();
                     localStorage.setItem('botLastPostTime', lastPostTime.toString());
                     showNotification('Post sent successfully!', 'success');
@@ -359,6 +409,7 @@
                     console.error('Error in create_post:', error);
                     clearInterval(botInterval);
                     isBotRunning = false;
+                    localStorage.setItem('botRunning', 'false');
                     startBotButton.textContent = 'Start Bot';
                     startBotButton.classList.remove('running');
                     document.getElementById('timer').style.display = 'none';
@@ -378,6 +429,7 @@
             clearInterval(timerInterval);
             timerInterval = null;
             isBotRunning = false;
+            localStorage.setItem('botRunning', 'false');
             startBotButton.textContent = 'Start Bot';
             startBotButton.classList.remove('running');
             document.getElementById('timer').style.display = 'none';
@@ -387,7 +439,12 @@
     });
 
     // Function to create post
-    async function create_post(text) {
+    async function create_post(text, addRandom) {
+        let finalText = text;
+        if (addRandom) {
+            const randomNum = Math.floor(Math.random() * 100000) + 1;
+            finalText = text + '\n\n[' + randomNum + ']';
+        }
         try {
             // Refresh token
             const resRefresh = await fetch('/api/v1/auth/refresh', { method: 'POST' });
@@ -400,7 +457,7 @@
             const resPost = await fetch('/api/posts', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
-                body: JSON.stringify({ content: text })
+                body: JSON.stringify({ content: finalText })
             });
 
             if (resPost.status === 429) {
